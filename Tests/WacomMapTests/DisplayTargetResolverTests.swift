@@ -21,6 +21,35 @@ final class DisplayTargetResolverTests: XCTestCase {
         )
     }
 
+    func testUserSelectionPrefersPointerWhenDisplayToggleMappingIsStale() throws {
+        let staleMapping = try ScreenRectangle(left: 0, top: 0, right: 1512, bottom: 982)
+
+        XCTAssertEqual(
+            DisplayTargetResolver.displayID(
+                from: displays,
+                currentMapping: staleMapping,
+                pointerDisplayID: 2,
+                preferPointerDisplay: true
+            ),
+            2
+        )
+    }
+
+    func testPreferredDisplayStillWinsForDisplayConfigurationRefresh() throws {
+        let staleMapping = try ScreenRectangle(left: 0, top: 0, right: 1512, bottom: 982)
+
+        XCTAssertEqual(
+            DisplayTargetResolver.displayID(
+                from: displays,
+                currentMapping: staleMapping,
+                pointerDisplayID: 2,
+                preferredDisplayID: 1,
+                preferPointerDisplay: true
+            ),
+            1
+        )
+    }
+
     func testDesktopSpanningMappingFallsBackToPointerDisplay() throws {
         let mapping = try ScreenRectangle(left: 0, top: -100, right: 3432, bottom: 982)
 

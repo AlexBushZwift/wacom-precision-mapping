@@ -135,7 +135,10 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
 
         let screen: NSScreen
         do {
-            screen = try targetScreen(preferredDisplayID: preferredDisplayID)
+            screen = try targetScreen(
+                preferredDisplayID: preferredDisplayID,
+                preferPointerDisplay: true
+            )
             activeDisplayID = try DisplayCoordinateConverter.displayID(for: screen)
         } catch {
             isReplacingOverlay = false
@@ -196,14 +199,16 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     }
 
     private func targetScreen(
-        preferredDisplayID: CGDirectDisplayID? = nil
+        preferredDisplayID: CGDirectDisplayID? = nil,
+        preferPointerDisplay: Bool = false
     ) throws -> NSScreen {
         let currentMapping = try? driver.transducers(for: tablet)
             .first(where: \.isAbsolute)?
             .screenArea
         return try DisplayTargetResolver.screen(
             currentMapping: currentMapping,
-            preferredDisplayID: preferredDisplayID
+            preferredDisplayID: preferredDisplayID,
+            preferPointerDisplay: preferPointerDisplay
         )
     }
 

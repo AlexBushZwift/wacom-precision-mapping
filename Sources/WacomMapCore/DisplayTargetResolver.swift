@@ -11,13 +11,24 @@ enum DisplayTargetResolver {
         from candidates: [DisplayTargetSnapshot],
         currentMapping: ScreenRectangle?,
         pointerDisplayID: CGDirectDisplayID?,
-        preferredDisplayID: CGDirectDisplayID? = nil
+        preferredDisplayID: CGDirectDisplayID? = nil,
+        preferPointerDisplay: Bool = false
     ) -> CGDirectDisplayID? {
         guard !candidates.isEmpty else { return nil }
 
         if let preferredDisplayID,
            candidates.contains(where: { $0.id == preferredDisplayID }) {
             return preferredDisplayID
+        }
+
+        // Display Toggle's selected slot is not readable: Wacom documents
+        // pMapDisplayNum as write-only, and pMapScreenArea can continue to
+        // report the global Desktop slot after Toggle moves the cursor. For a
+        // user-initiated selection, the pointer is therefore the best signal.
+        if preferPointerDisplay,
+           let pointerDisplayID,
+           candidates.contains(where: { $0.id == pointerDisplayID }) {
+            return pointerDisplayID
         }
 
         if let currentMapping {
@@ -55,7 +66,8 @@ enum DisplayTargetResolver {
     @MainActor
     static func screen(
         currentMapping: ScreenRectangle?,
-        preferredDisplayID: CGDirectDisplayID? = nil
+        preferredDisplayID: CGDirectDisplayID? = nil,
+        preferPointerDisplay: Bool = false
     ) throws -> NSScreen {
         let screens = NSScreen.screens
         guard !screens.isEmpty else {
@@ -78,7 +90,8 @@ enum DisplayTargetResolver {
             from: screenPairs.map(\.1),
             currentMapping: currentMapping,
             pointerDisplayID: pointerDisplayID,
-            preferredDisplayID: preferredDisplayID
+            preferredDisplayID: preferredDisplayID,
+            preferPointerDisplay: preferPointerDisplay
         )
 
         return screenPairs.first(where: { $0.1.id == targetID })?.0 ?? pointerScreen

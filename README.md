@@ -83,9 +83,9 @@ The menu-bar item also provides:
 
 ## Multiple displays
 
-The selector follows the display currently selected through Wacom Display
-Toggle. If the current Wacom mapping spans multiple displays, it falls back to
-the display containing the pointer.
+The selector opens on the display containing the pointer, so it follows the
+cursor moved through Wacom Display Toggle. This pointer signal takes precedence
+when the driver's readable mapping still describes its stale Desktop slot.
 
 An AirPlay or wired television configured as an extended display is a separate
 mapping target. A mirrored display is not.
@@ -100,10 +100,10 @@ Wacom Display Toggle can leave a display-specific mapping slot active. With
 driver 6.4.13-4, those slots accept a `pMapScreenArea` Apple Event but immediately
 reassert their full-display rectangle.
 
-The utility first resolves the intended display from the current mapping, then
-selects Wacom's global Desktop slot through `pMapDisplayNum = 0` before applying
-the custom rectangle. This preserves Display Toggle targeting while allowing the
-custom mapping to persist.
+Because `pMapDisplayNum` is write-only, the utility resolves a hotkey selection
+from the pointer's display before selecting Wacom's global Desktop slot through
+`pMapDisplayNum = 0` and applying the custom rectangle. This preserves Display
+Toggle targeting while allowing the custom mapping to persist.
 
 ## Command-line tools
 
