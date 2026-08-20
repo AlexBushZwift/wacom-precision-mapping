@@ -14,6 +14,7 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     private var displayObserver: NSObjectProtocol?
     private var displayRefreshTask: Task<Void, Never>?
     private var selectorRetryTask: Task<Void, Never>?
+    private var driverRestartTask: Task<Void, Never>?
     private var signalMonitor: TerminationSignalMonitor?
     private var applicationToRestoreAfterSelection: NSRunningApplication?
     private var lastExternalApplication: NSRunningApplication?
@@ -46,9 +47,10 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
             self?.activateSelector()
         }
         statusMenu = StatusMenuController(
-            currentMapping: { [weak self] in self?.currentMappingDescription() ?? "Unavailable" },
+            currentMapping: { [weak self] in await self?.currentMappingDescription() ?? "Unavailable" },
             selectMapping: { [weak self] in self?.activateSelector() },
             resetMapping: { [weak self] in self?.resetToFullDisplay() },
+            restartDriver: { [weak self] in self?.restartWacomDriver() },
             quit: { [weak self] in self?.terminateSafely() }
         )
         output("Precision Mapping menu-bar item installed.")
@@ -84,6 +86,8 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         displayRefreshTask = nil
         selectorRetryTask?.cancel()
         selectorRetryTask = nil
+        driverRestartTask?.cancel()
+        driverRestartTask = nil
         if let displayObserver {
             NotificationCenter.default.removeObserver(displayObserver)
             self.displayObserver = nil
@@ -278,18 +282,65 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         restoreFocus(to: applicationToRestore)
     }
 
-    private func currentMappingDescription() -> String {
-        do {
-            guard let mapping = try driver.transducers(for: tablet)
-                .first(where: \.isAbsolute)?
-                .screenArea
-            else {
+    private func restartWacomDriver() {
+        guard driverRestartTask == nil, !isTerminating else { return }
+
+        let applicationToRestore = currentExternalApplication()
+        isReplacingOverlay = true
+        activeOverlay?.dismissForReactivation()
+        activeOverlay = nil
+        activeDisplayID = nil
+
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        if let screen {
+            toast.show("Restarting Wacom driver…", on: screen)
+        }
+        output("Restarting Wacom driver service.")
+
+        driverRestartTask = Task { @MainActor [weak self] in
+            let failure = await Task.detached(priority: .userInitiated) {
+                do {
+                    try WacomDriverRestarter().restart()
+                    return nil as String?
+                } catch {
+                    return String(describing: error)
+                }
+            }.value
+
+            guard let self, !self.isTerminating else { return }
+            self.driverRestartTask = nil
+            self.isReplacingOverlay = false
+
+            if let failure {
+                self.present(MappingError.driverRestart(failure))
+            } else {
+                if let screen {
+                    self.toast.show("Wacom driver restarted", on: screen)
+                }
+                self.output("Wacom driver service restarted.")
+            }
+            self.restoreFocus(to: applicationToRestore)
+        }
+    }
+
+    private func currentMappingDescription() async -> String {
+        let tabletIndex = tablet.index
+        return await Task.detached(priority: .utility) {
+            do {
+                let driver = try WacomDriverClient(timeoutSeconds: 1)
+                let tablet = try driver.tablet(at: tabletIndex)
+                guard tablet.isConnected,
+                      let mapping = try driver.transducers(for: tablet)
+                        .first(where: \.isAbsolute)?
+                        .screenArea
+                else {
+                    return "Unavailable"
+                }
+                return "\(mapping.width) × \(mapping.height) @ (\(mapping.left), \(mapping.top))"
+            } catch {
                 return "Unavailable"
             }
-            return "\(mapping.width) × \(mapping.height) @ (\(mapping.left), \(mapping.top))"
-        } catch {
-            return "Unavailable"
-        }
+        }.value
     }
 
     @objc private func applicationDidActivate(_ notification: Notification) {

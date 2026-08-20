@@ -4,6 +4,7 @@ enum MappingError: Error, CustomStringConvertible {
     case appleEvent(String)
     case coordinateOutOfRange(String)
     case driverReply(String)
+    case driverRestart(String)
     case hotKey(String)
     case invalidArguments(String)
     case invalidRectangle(String)
@@ -16,6 +17,7 @@ enum MappingError: Error, CustomStringConvertible {
         case .appleEvent(let message),
              .coordinateOutOfRange(let message),
              .driverReply(let message),
+             .driverRestart(let message),
              .hotKey(let message),
              .invalidArguments(let message),
              .invalidRectangle(let message):

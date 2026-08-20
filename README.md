@@ -22,7 +22,7 @@ Wacom.
 - Wacom Display Toggle and extended-display targeting
 - Resolution, scaling, and display-topology change handling
 - Brief display-identification toast
-- Menu-bar controls and automatic startup after login
+- Menu-bar controls, one-click driver restart, and automatic startup after login
 - Verified mapping writes with immediate driver readback
 
 ## Requirements
@@ -78,6 +78,7 @@ The menu-bar item also provides:
 
 - **Select Mapping Area…**
 - **Reset to Full Display**
+- **Restart Wacom Driver**
 - **Current Mapping**
 - **Quit Precision Mapping**
 
@@ -119,11 +120,13 @@ Available diagnostic and recovery commands:
 .build/release/wacom-map status
 .build/release/wacom-map map-test
 .build/release/wacom-map map-full
+.build/release/wacom-map restart-driver
 ```
 
 - `status` reports connected tablets, transducers, modes, and mappings.
 - `map-test` maps the selected tablet to the center half of the primary display.
 - `map-full` restores full-primary-display mapping.
+- `restart-driver` restarts Wacom's driver service for the current macOS user.
 
 Keep a mouse or trackpad available during initial hardware testing.
 

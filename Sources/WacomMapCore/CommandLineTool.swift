@@ -8,6 +8,7 @@ enum MappingCommand: String {
     case select
     case mapTest = "map-test"
     case mapFull = "map-full"
+    case restartDriver = "restart-driver"
 }
 
 struct CommandLineOptions {
@@ -53,6 +54,8 @@ struct CommandLineOptions {
       hotkey      Run as a resident app listening for Control-Option-Command-P.
       map-test    Map the tablet to the center 50% of the primary display.
       map-full    Map the tablet to the full primary display.
+      restart-driver
+                  Restart the current user's Wacom driver service.
 
     The mapping commands modify the Wacom driver's global transducer mapping.
     """
@@ -69,6 +72,11 @@ struct CommandLineTool {
         }
 
         let options = try CommandLineOptions.parse(arguments)
+        if options.command == .restartDriver {
+            try WacomDriverRestarter().restart()
+            output("Wacom driver service restarted.")
+            return
+        }
         let applicationToRestore = options.command == .hotkey
             ? NSWorkspace.shared.frontmostApplication
             : nil
@@ -88,6 +96,8 @@ struct CommandLineTool {
         }
 
         switch options.command {
+        case .restartDriver:
+            preconditionFailure("The restart command is handled before connecting to the driver.")
         case .hotkey:
             let tablet = try selectTablet(from: tablets, requestedIndex: options.tabletIndex, driver: driver)
             let application = HotKeyApplicationController(

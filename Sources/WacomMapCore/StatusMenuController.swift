@@ -4,20 +4,24 @@ import AppKit
 final class StatusMenuController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let currentMappingItem = NSMenuItem(title: "Current Mapping: —", action: nil, keyEquivalent: "")
-    private let currentMapping: () -> String
+    private let currentMapping: () async -> String
     private let selectMapping: () -> Void
     private let resetMapping: () -> Void
+    private let restartDriver: () -> Void
     private let quit: () -> Void
+    private var mappingRefreshTask: Task<Void, Never>?
 
     init(
-        currentMapping: @escaping () -> String,
+        currentMapping: @escaping () async -> String,
         selectMapping: @escaping () -> Void,
         resetMapping: @escaping () -> Void,
+        restartDriver: @escaping () -> Void,
         quit: @escaping () -> Void
     ) {
         self.currentMapping = currentMapping
         self.selectMapping = selectMapping
         self.resetMapping = resetMapping
+        self.restartDriver = restartDriver
         self.quit = quit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -50,6 +54,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             title: "Reset to Full Display",
             action: #selector(resetToFullDisplay)
         ))
+        menu.addItem(menuItem(
+            title: "Restart Wacom Driver",
+            action: #selector(restartWacomDriver)
+        ))
         menu.addItem(.separator())
         currentMappingItem.isEnabled = false
         menu.addItem(currentMappingItem)
@@ -64,10 +72,19 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        currentMappingItem.title = "Current Mapping: \(currentMapping())"
+        mappingRefreshTask?.cancel()
+        currentMappingItem.title = "Current Mapping: Checking…"
+        mappingRefreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let description = await self.currentMapping()
+            guard !Task.isCancelled else { return }
+            self.currentMappingItem.title = "Current Mapping: \(description)"
+        }
     }
 
     func invalidate() {
+        mappingRefreshTask?.cancel()
+        mappingRefreshTask = nil
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -77,6 +94,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func resetToFullDisplay() {
         resetMapping()
+    }
+
+    @objc private func restartWacomDriver() {
+        restartDriver()
     }
 
     @objc private func quitApplication() {

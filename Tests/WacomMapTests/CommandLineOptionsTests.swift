@@ -12,4 +12,18 @@ final class CommandLineOptionsTests: XCTestCase {
     func testHotKeyModeRejectsUnknownArguments() {
         XCTAssertThrowsError(try CommandLineOptions.parse(["hotkey", "--shortcut", "P"]))
     }
+
+    func testRestartDriverModeParses() throws {
+        let options = try CommandLineOptions.parse(["restart-driver"])
+
+        XCTAssertEqual(options.command, .restartDriver)
+        XCTAssertNil(options.tabletIndex)
+    }
+
+    func testWacomDriverServiceTargetUsesCurrentUserDomain() {
+        XCTAssertEqual(
+            WacomDriverRestarter.serviceTarget(userID: 502),
+            "gui/502/com.wacom.wacomtablet"
+        )
+    }
 }
