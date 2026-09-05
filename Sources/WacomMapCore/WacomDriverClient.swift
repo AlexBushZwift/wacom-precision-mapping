@@ -49,8 +49,12 @@ final class WacomDriverClient {
             timeoutSeconds: timeoutSeconds
         )
         if requestAutomationPermission {
-            try appleEvents.requestAutomationPermission()
+            try requestAutomationPermissionIfNeeded()
         }
+    }
+
+    func requestAutomationPermissionIfNeeded() throws {
+        try appleEvents.requestAutomationPermission()
     }
 
     func tablets() throws -> [TabletInfo] {
@@ -73,6 +77,34 @@ final class WacomDriverClient {
             isConnected: try booleanProperty(WacomDriverCode.connected, route: route),
             transducerCount: try elementCount(objectClass: WacomDriverCode.transducer, container: route)
         )
+    }
+
+    func connectedTablet(requestedIndex: Int? = nil) throws -> TabletInfo {
+        let tablets = try tablets()
+
+        if let requestedIndex {
+            guard let tablet = tablets.first(where: {
+                $0.index == requestedIndex && $0.isConnected
+            }) else {
+                throw MappingError.invalidArguments(
+                    "Tablet index \(requestedIndex) does not exist or is not connected. Run `wacom-map status` to list tablets."
+                )
+            }
+            guard try transducers(for: tablet).contains(where: \.isAbsolute) else {
+                throw MappingError.noConnectedTablet
+            }
+            return tablet
+        }
+
+        let candidates = try tablets.filter { tablet in
+            guard tablet.isConnected else { return false }
+            return try transducers(for: tablet).contains(where: \.isAbsolute)
+        }
+        guard !candidates.isEmpty else { throw MappingError.noConnectedTablet }
+        guard candidates.count == 1 else {
+            throw MappingError.tooManyConnectedTablets(candidates)
+        }
+        return candidates[0]
     }
 
     func transducers(for tablet: TabletInfo) throws -> [TransducerInfo] {

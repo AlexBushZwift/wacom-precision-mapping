@@ -9,6 +9,10 @@ enum MappingCommand: String {
     case mapTest = "map-test"
     case mapFull = "map-full"
     case restartDriver = "restart-driver"
+
+    var activatesApplicationAtLaunch: Bool {
+        self == .select
+    }
 }
 
 struct CommandLineOptions {
@@ -77,17 +81,26 @@ struct CommandLineTool {
             output("Wacom driver service restarted.")
             return
         }
-        let applicationToRestore = options.command == .hotkey
-            ? NSWorkspace.shared.frontmostApplication
-            : nil
-        if options.command == .select || options.command == .hotkey {
+        if options.command.activatesApplicationAtLaunch {
             let application = NSApplication.shared
             application.setActivationPolicy(.accessory)
             application.activate(ignoringOtherApps: true)
             NSRunningApplication.current.activate(options: [.activateAllWindows])
         }
+
+        if options.command == .hotkey {
+            let driver = try WacomDriverClient()
+            let application = HotKeyApplicationController(
+                driver: driver,
+                requestedTabletIndex: options.tabletIndex,
+                output: output
+            )
+            try application.run()
+            return
+        }
+
         let driver = try WacomDriverClient(
-            requestAutomationPermission: options.command == .select || options.command == .hotkey
+            requestAutomationPermission: options.command == .select
         )
         let tablets = if let tabletIndex = options.tabletIndex {
             [try driver.tablet(at: tabletIndex)]
@@ -99,22 +112,15 @@ struct CommandLineTool {
         case .restartDriver:
             preconditionFailure("The restart command is handled before connecting to the driver.")
         case .hotkey:
-            let tablet = try selectTablet(from: tablets, requestedIndex: options.tabletIndex, driver: driver)
-            let application = HotKeyApplicationController(
-                driver: driver,
-                tablet: tablet,
-                applicationToRestoreAfterLaunch: applicationToRestore,
-                output: output
-            )
-            try application.run()
+            preconditionFailure("The resident command is handled before querying tablets.")
         case .status:
             try printStatus(tablets: tablets, driver: driver)
         case .select:
-            let tablet = try selectTablet(from: tablets, requestedIndex: options.tabletIndex, driver: driver)
+            let tablet = try driver.connectedTablet(requestedIndex: options.tabletIndex)
             let session = SelectionOverlaySession(driver: driver, tablet: tablet, output: output)
             try session.run()
         case .mapTest, .mapFull:
-            let tablet = try selectTablet(from: tablets, requestedIndex: options.tabletIndex, driver: driver)
+            let tablet = try driver.connectedTablet(requestedIndex: options.tabletIndex)
             let fullDisplay = try primaryDisplayRectangle()
             let target = options.command == .mapTest
                 ? try fullDisplay.centered(fraction: 0.5)
@@ -149,32 +155,6 @@ struct CommandLineTool {
                 output("       screen: \(transducer.screenArea)")
             }
         }
-    }
-
-    private func selectTablet(
-        from tablets: [TabletInfo],
-        requestedIndex: Int?,
-        driver: WacomDriverClient
-    ) throws -> TabletInfo {
-        if let requestedIndex {
-            guard let tablet = tablets.first(where: { $0.index == requestedIndex && $0.isConnected }) else {
-                throw MappingError.invalidArguments(
-                    "Tablet index \(requestedIndex) does not exist or is not connected. Run `wacom-map status` to list tablets."
-                )
-            }
-            guard try driver.transducers(for: tablet).contains(where: \.isAbsolute) else {
-                throw MappingError.noConnectedTablet
-            }
-            return tablet
-        }
-
-        let candidates = try tablets.filter { tablet in
-            guard tablet.isConnected else { return false }
-            return try driver.transducers(for: tablet).contains(where: \.isAbsolute)
-        }
-        guard !candidates.isEmpty else { throw MappingError.noConnectedTablet }
-        guard candidates.count == 1 else { throw MappingError.tooManyConnectedTablets(candidates) }
-        return candidates[0]
     }
 
     private func primaryDisplayRectangle() throws -> ScreenRectangle {

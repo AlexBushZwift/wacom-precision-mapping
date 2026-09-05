@@ -13,6 +13,11 @@ final class CommandLineOptionsTests: XCTestCase {
         XCTAssertThrowsError(try CommandLineOptions.parse(["hotkey", "--shortcut", "P"]))
     }
 
+    func testResidentModeDoesNotActivateApplicationAtLaunch() {
+        XCTAssertFalse(MappingCommand.hotkey.activatesApplicationAtLaunch)
+        XCTAssertTrue(MappingCommand.select.activatesApplicationAtLaunch)
+    }
+
     func testRestartDriverModeParses() throws {
         let options = try CommandLineOptions.parse(["restart-driver"])
 

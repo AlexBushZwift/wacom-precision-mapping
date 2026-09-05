@@ -3,8 +3,7 @@ import AppKit
 @MainActor
 final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     private let driver: WacomDriverClient
-    private let tablet: TabletInfo
-    private let applicationToRestoreAfterLaunch: NSRunningApplication?
+    private let requestedTabletIndex: Int?
     private let output: (String) -> Void
 
     private var hotKeyManager: GlobalHotKeyManager?
@@ -24,13 +23,11 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
 
     init(
         driver: WacomDriverClient,
-        tablet: TabletInfo,
-        applicationToRestoreAfterLaunch: NSRunningApplication?,
+        requestedTabletIndex: Int?,
         output: @escaping (String) -> Void
     ) {
         self.driver = driver
-        self.tablet = tablet
-        self.applicationToRestoreAfterLaunch = applicationToRestoreAfterLaunch
+        self.requestedTabletIndex = requestedTabletIndex
         self.output = output
     }
 
@@ -40,8 +37,12 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         application.delegate = self
         application.finishLaunching()
 
-        let fullRectangle = try restoreFullDisplayMapping()
-        output("Launch mapping reset to full display: \(fullRectangle)")
+        do {
+            let fullRectangle = try restoreFullDisplayMapping()
+            output("Launch mapping reset to full display: \(fullRectangle)")
+        } catch {
+            output("Launch mapping unavailable; remaining active for recovery: \(error)")
+        }
 
         hotKeyManager = try GlobalHotKeyManager { [weak self] in
             self?.activateSelector()
@@ -63,7 +64,7 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
                 self?.displayConfigurationChanged()
             }
         }
-        lastExternalApplication = applicationToRestoreAfterLaunch
+        lastExternalApplication = NSWorkspace.shared.frontmostApplication
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(applicationDidActivate),
@@ -73,7 +74,6 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         signalMonitor = TerminationSignalMonitor { [weak self] in
             self?.terminateSafely()
         }
-        restoreFocus(to: applicationToRestoreAfterLaunch)
         output("Precision Mapping is listening for \(GlobalHotKeyManager.displayShortcut).")
         application.run()
     }
@@ -137,9 +137,13 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         activeOverlay = nil
         activeDisplayID = nil
 
+        let tablet: TabletInfo
         let screen: NSScreen
         do {
+            try driver.requestAutomationPermissionIfNeeded()
+            tablet = try driver.connectedTablet(requestedIndex: requestedTabletIndex)
             screen = try targetScreen(
+                for: tablet,
                 preferredDisplayID: preferredDisplayID,
                 preferPointerDisplay: true
             )
@@ -195,7 +199,8 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     private func restoreFullDisplayMapping(
         preferredDisplayID: CGDirectDisplayID? = nil
     ) throws -> ScreenRectangle {
-        let screen = try targetScreen(preferredDisplayID: preferredDisplayID)
+        let tablet = try driver.connectedTablet(requestedIndex: requestedTabletIndex)
+        let screen = try targetScreen(for: tablet, preferredDisplayID: preferredDisplayID)
         let displayBounds = try DisplayCoordinateConverter.displayBounds(for: screen)
         let fullRectangle = try ScreenRectangle(displayBounds: displayBounds)
         try driver.mapAbsoluteTransducers(of: tablet, to: fullRectangle)
@@ -203,6 +208,7 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     }
 
     private func targetScreen(
+        for tablet: TabletInfo,
         preferredDisplayID: CGDirectDisplayID? = nil,
         preferPointerDisplay: Bool = false
     ) throws -> NSScreen {
@@ -223,7 +229,8 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         selectorRetryTask = nil
 
         guard let activeOverlay else {
-            if let screen = try? targetScreen() {
+            if let tablet = try? driver.connectedTablet(requestedIndex: requestedTabletIndex),
+               let screen = try? targetScreen(for: tablet) {
                 toast.show("Displays updated · \(screen.localizedName)", on: screen)
             }
             return
@@ -266,7 +273,9 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
         activeDisplayID = nil
 
         do {
-            let screen = try targetScreen()
+            try driver.requestAutomationPermissionIfNeeded()
+            let tablet = try driver.connectedTablet(requestedIndex: requestedTabletIndex)
+            let screen = try targetScreen(for: tablet)
             let bounds = try DisplayCoordinateConverter.displayBounds(for: screen)
             let fullRectangle = try ScreenRectangle(displayBounds: bounds)
             try driver.mapAbsoluteTransducers(of: tablet, to: fullRectangle)
@@ -324,19 +333,20 @@ final class HotKeyApplicationController: NSObject, NSApplicationDelegate {
     }
 
     private func currentMappingDescription() async -> String {
-        let tabletIndex = tablet.index
+        let requestedTabletIndex = requestedTabletIndex
         return await Task.detached(priority: .utility) {
             do {
                 let driver = try WacomDriverClient(timeoutSeconds: 1)
-                let tablet = try driver.tablet(at: tabletIndex)
-                guard tablet.isConnected,
-                      let mapping = try driver.transducers(for: tablet)
+                let tablet = try driver.connectedTablet(requestedIndex: requestedTabletIndex)
+                guard let mapping = try driver.transducers(for: tablet)
                         .first(where: \.isAbsolute)?
                         .screenArea
                 else {
                     return "Unavailable"
                 }
                 return "\(mapping.width) × \(mapping.height) @ (\(mapping.left), \(mapping.top))"
+            } catch MappingError.noConnectedTablet {
+                return "No tablet connected"
             } catch {
                 return "Unavailable"
             }

@@ -23,6 +23,7 @@ Wacom.
 - Resolution, scaling, and display-topology change handling
 - Brief display-identification toast
 - Menu-bar controls, one-click driver restart, and automatic startup after login
+- Disconnected startup support without focus changes or relaunch loops
 - Verified mapping writes with immediate driver readback
 
 ## Requirements
